@@ -28,7 +28,6 @@ try_module() {
 }
 
 # Check the resolved Kconfig value, not the requested value.
-# An absent symbol is distinct from an explicitly disabled symbol.
 config_matches() {
   local sym="$1"
   local want="$2"
@@ -100,6 +99,11 @@ try_enable X86_MSR
 echo '  [+] Setting AMD P-State default mode to active (3)'
 cfg --set-val X86_AMD_PSTATE_DEFAULT_MODE 3
 
+# CPU frequency governor availability (best effort).
+try_enable CPU_FREQ_GOV_PERFORMANCE
+try_enable CPU_FREQ_GOV_POWERSAVE
+try_enable CPU_FREQ_GOV_SCHEDUTIL
+
 # Disable generic NUMA balancing (existing X3D policy).
 try_disable NUMA_BALANCING
 
@@ -119,6 +123,7 @@ try_enable NO_HZ_IDLE
 # Optional RCU callback offloading support, if supported.
 try_enable RCU_NOCB_CPU
 
-
+# Hardware/debug
+try_module DRM_AMDGPU
 
 
