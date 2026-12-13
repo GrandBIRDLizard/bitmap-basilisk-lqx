@@ -28,6 +28,7 @@ try_module() {
 }
 
 # Check the resolved Kconfig value, not the requested value.
+# An absent symbol is distinct from an explicitly disabled symbol.
 config_matches() {
   local sym="$1"
   local want="$2"
@@ -125,5 +126,80 @@ try_enable RCU_NOCB_CPU
 
 # Hardware/debug
 try_module DRM_AMDGPU
+try_enable IKCONFIG
+try_enable IKCONFIG_PROC
+try_enable SCHED_DEBUG
 
+# Console fonts (retain the existing policy).
+try_disable FONTS
+try_enable FONT_8x8
+try_enable FONT_8x16
 
+# Kernel command-line policy
+# Prevent Liquorix from injecting boot parameters, including
+# amd_pstate=disable. Leave boot options to the administrator.
+cfg --set-str CMDLINE ""
+try_disable CMDLINE_OVERRIDE
+try_disable CMDLINE_BOOL
+
+echo '[*] Resolving dependencies with olddefconfig...'
+make olddefconfig
+
+echo '[*] Validating Bitmap-Basilisk baseline...'
+
+# Scheduler baseline (best effort).
+warn_if_not SCHED_CLASS_EXT y
+warn_if_not SCHED_ALT y
+warn_if_not SCHED_BMQ y
+warn_if_not SCHED_PDS n
+
+if ! config_matches SCHED_BMQ y; then
+  echo '  [WARN] BMQ was not selected; inspect the resolved scheduler before building.'
+fi
+
+if config_matches SCHED_BMQ y && ! config_matches SCHED_CLASS_EXT y; then
+  echo '  [INFO] BMQ enabled; sched_ext did not resolve in this configuration.'
+fi
+
+# Core latency baseline (hard fail).
+require_set HZ_1000 y
+require_set HIGH_RES_TIMERS y
+require_set NO_HZ_IDLE y
+
+# Kernel command-line policy (hard fail).
+require_set CMDLINE_BOOL n
+
+# Best-effort/tree-dependent features (warn only).
+warn_if_not DEBUG_INFO y
+warn_if_not DEBUG_INFO_BTF y
+warn_if_not BPF y
+warn_if_not BPF_SYSCALL y
+warn_if_not BPF_JIT y
+warn_if_not BPF_EVENTS y
+
+warn_if_not AMD_3D_VCACHE y
+warn_if_not X86_AMD_PSTATE y
+warn_if_not X86_AMD_PSTATE_DEFAULT_MODE 3
+warn_if_not ACPI_CPPC_LIB y
+warn_if_not X86_MSR y
+warn_if_not CPU_FREQ_GOV_PERFORMANCE y
+warn_if_not CPU_FREQ_GOV_POWERSAVE y
+warn_if_not CPU_FREQ_GOV_SCHEDUTIL y
+warn_if_not NUMA_BALANCING n
+
+warn_if_not NO_HZ_FULL n
+warn_if_not RCU_NOCB_CPU y
+
+warn_if_not DRM_AMDGPU m
+warn_if_not IKCONFIG y
+warn_if_not IKCONFIG_PROC y
+warn_if_not SCHED_DEBUG y
+
+warn_if_not FONTS n
+warn_if_not FONT_8x8 y
+warn_if_not FONT_8x16 y
+
+echo
+echo '[*] Bitmap-Basilisk config policy complete.'
+echo '[*] Final selected config summary:'
+grep -E '^(CONFIG_(SCHED_ALT|SCHED_BMQ|SCHED_PDS|SCHED_CLASS_EXT|PREEMPT_LAZY|PREEMPT|BPF|BPF_SYSCALL|BPF_JIT|BPF_EVENTS|DEBUG_INFO|DEBUG_INFO_BTF|X86_AMD_PSTATE|X86_AMD_PSTATE_DEFAULT_MODE|ACPI_CPPC_LIB|X86_MSR|IKCONFIG|IKCONFIG_PROC|HZ_1000|HIGH_RES_TIMERS|NO_HZ_FULL|NO_HZ_IDLE|RCU_NOCB_CPU|CMDLINE_BOOL|CMDLINE_OVERRIDE|CMDLINE|CPU_FREQ_GOV_PERFORMANCE|CPU_FREQ_GOV_POWERSAVE|CPU_FREQ_GOV_SCHEDUTIL)=|# CONFIG_(SCHED_ALT|SCHED_BMQ|SCHED_PDS|SCHED_CLASS_EXT|PREEMPT_LAZY|NUMA_BALANCING|NO_HZ_FULL|NO_HZ_IDLE|CMDLINE_BOOL|CMDLINE_OVERRIDE|CPU_FREQ_GOV_PERFORMANCE|CPU_FREQ_GOV_POWERSAVE|CPU_FREQ_GOV_SCHEDUTIL) is not set)' .config || true
