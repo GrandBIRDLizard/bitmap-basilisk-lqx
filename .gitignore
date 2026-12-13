@@ -1,6 +1,20 @@
-/*.tar.*
+# Source and package staging
+/src/
+/pkg/
+
+# Source archives and signatures
 /*.tar
+/*.tar.*
+/*.sig
+/*.sign
+
+# Packages and signatures
 /*.pkg
-/src
-/pkg
-/*build.log
+/*.pkg.tar
+/*.pkg.tar.*
+
+# Generated build logs and snapshots
+/*.log
+/config.last
+/.config
+/.config.old

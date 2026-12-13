@@ -1,192 +1,236 @@
-# Maintainer: GrandBirdLizard (Bitmap-Basilisk Edition)
-# Liquorix-based X3D test kernel with advanced scheduler infrastructure enabled
+# Maintainer: GrandBIRDLizard (Bitmap-Basilisk-lqx)
+# Based on the upstream damentz/linux-lqx Arch packaging recipe.
+# customize_config.sh supplies the Bitmap-Basilisk policy.
 
-### BUILD OPTIONS
-_makenconfig=
-_makemenuconfig=
-_makexconfig=
-_makegconfig=
-_localmodcfg=
-_use_current=
-
-### Scheduler policy selector
-# Keep Liquorix as the known-good tuned baseline.
-# "none" means: do NOT try to apply extra legacy ALT/BMQ patch stacks on top.
-# Native Liquorix + bitmap-basilisk config policy will enable SCHED_ALT/BMQ if available.
-_projectc='none'
-
-_htmldocs_enable=
-
-_major=6.19
+### SOURCE VERSION
+_major=7.3
 _srcname=linux-${_major}
 _lqxpatchname=liquorix-package
-_lqxpatchrel=5
+_lqxpatchrel=9
 _lqxpatchver=${_lqxpatchname}-${_major}-${_lqxpatchrel}
 
-# --- Bitmap-Basilisk ---
 pkgbase=bitmap-basilisk-lqx
-pkgver=6.19.10.lqx1
+pkgver=7.3.7.lqx1
 pkgrel=1
 pkgdesc='Bitmap-Basilisk Liquorix X3D tuned test kernel'
 url='https://github.com/GrandBIRDLizard/bitmap-basilisk-lqx'
 arch=(x86_64)
 license=(GPL-2.0-only)
 
-# advanced toolchain support for BTF/BPF + future sched-ext compatibility
+pkgname=("$pkgbase" "$pkgbase-headers" "$pkgbase-docs")
+
 makedepends=(
   bc cpio gettext git libelf pahole perl python
   rust rust-src rust-bindgen
-  tar xz zstd
-  llvm clang
+  tar xz zstd clang llvm
 )
-
 options=(!debug !strip)
 
-# NOTE:
-# We intentionally omit the kernel .sign file for local custom builds to avoid makepkg PGP pain.
-# This kernel is still in development / a test kernel.
 source=(
-  "https://cdn.kernel.org/pub/linux/kernel/v6.x/${_srcname}.tar.xz"
+  "https://cdn.kernel.org/pub/linux/kernel/v7.x/${_srcname}.tar.xz"
+  "https://cdn.kernel.org/pub/linux/kernel/v7.x/${_srcname}.tar.sign"
   "https://github.com/damentz/${_lqxpatchname}/archive/${_major}-${_lqxpatchrel}.tar.gz"
-  "config.x86_64"
-  "customize_config.sh"
+  'customize_config.sh'
 )
-
-pkgname=("$pkgbase" "$pkgbase-headers" "$pkgbase-docs")
-
+validpgpkeys=(
+  'ABAF11C65A2970B130ABE3C479BE3E4300411886' # Linus Torvalds
+  '647F28654894E3BD457199BE38DBBDC86092693E' # Greg Kroah-Hartman
+)
 sha512sums=(
-  '01b29c7f4e5bc0c9802794c2cd027fece825f90417be229a71e60eefce530010d5d301749c54ae744e9d4a483518e769e2bb7e6e9209687681ad7fff11c3ed86'
-  'b922779bcb011692fb27fda8412d7290459ec3ce9471768e05a2a88a54d13ec6d85b2fd7a7d43a364b503ec64f88ef7a3d18e0b65f218ae67102ab0c966883d7'
+  '14b99ea7cc2adc0798a183ac5f3e184587f2496c3b2d1d53b625574389891c69e8be375b5d03875fe859b09ac9314aa15da604087274ba815671135bd6a0e590'
   'SKIP'
-  'SKIP'
+  'e2bf2328dcddc52b7d0695cbe117cd6872d129b04084996a7158e6f6580932da7fe262db37d1368d3c51bdabf3299760c7f5c01c7126492058ce92f8e621b3e3'
+  'SKIP' # Local policy under active development; run updpkgsums for release.
 )
+
+export KBUILD_BUILD_HOST=archlinux
+export KBUILD_BUILD_USER=$pkgbase
+export KBUILD_BUILD_TIMESTAMP="$(date -Ru${SOURCE_DATE_EPOCH:+d @$SOURCE_DATE_EPOCH})"
 
 prepare() {
   cd "${srcdir}/${_srcname}"
 
-  echo "[*] Applying Liquorix patches..."
-  local _patchfolder="${srcdir}/${_lqxpatchver}/linux-liquorix/debian/patches"
+  local _lqxroot="${srcdir}/${_lqxpatchver}/linux-liquorix/debian"
+  local _patchfolder="${_lqxroot}/patches"
+  local _baseconfig="${_lqxroot}/config/kernelarch-x86/config-arch-64"
+  local _series line
 
-  if [[ ! -d "$_patchfolder" ]]; then
-    echo "ERROR: Liquorix patch folder not found: $_patchfolder"
-    echo "Check extracted source layout under: ${srcdir}/${_lqxpatchver}"
-    exit 1
-  fi
-
-  if [[ ! -f "$_patchfolder/series" ]]; then
-    echo "ERROR: Liquorix patch series file not found: $_patchfolder/series"
-    exit 1
-  fi
-
-  grep -P '^(zen|lqx)/' "$_patchfolder/series" | while IFS= read -r line; do
+  echo '[*] Applying Liquorix patches...'
+  [[ -f "${_patchfolder}/series" && -f "$_baseconfig" ]] || {
+    error 'Liquorix patch series or Arch base configuration missing'
+    return 1
+  }
+  _series=$(grep -E '^(zen|lqx)/' "${_patchfolder}/series") || {
+    error 'No Liquorix kernel patches found in series'
+    return 1
+  }
+  while IFS= read -r line; do
     echo "[*] Applying patch: $line"
-    patch -Np1 -N -i "$_patchfolder/$line" || echo "    [!] Skipping redundant/already-applied patch: $line"
+    patch -Np1 --batch -i "${_patchfolder}/${line}" || return 1
+  done <<< "$_series"
+
+  echo '[*] Setting local version...'
+  echo "-$pkgrel" > localversion.10-pkgrel
+  echo "-${pkgbase}" > localversion.20-pkgname
+
+  echo '[*] Installing upstream Liquorix Arch configuration...'
+  cp "$_baseconfig" .config
+  make olddefconfig || return 1
+
+  # Retain upstream Arch integration; the overlay remains final authority.
+  scripts/config -e DEBUG_INFO_DWARF5
+  scripts/config --set-str SECURITY_TOMOYO_POLICY_LOADER /usr/bin/tomoyo-init
+  scripts/config --set-str SECURITY_TOMOYO_ACTIVATION_TRIGGER /usr/lib/systemd/systemd
+  scripts/config --set-str LSM 'landlock,lockdown,yama,bpf'
+
+  echo '[*] Applying Bitmap-Basilisk configuration policy...'
+  bash "${srcdir}/customize_config.sh" || return 1
+  make olddefconfig || return 1
+
+  # UKI / initramfs and external modules must be supported by the final config.
+  local sym
+  for sym in EFI EFI_STUB BLK_DEV_INITRD MODULES; do
+    grep -qx "CONFIG_${sym}=y" .config || {
+      error "Required boot configuration CONFIG_${sym}=y is missing"
+      return 1
+    }
   done
 
-  echo "[*] Setting local version..."
-  echo "-$pkgrel" > localversion.10-pkgrel
-  echo "${pkgbase#linux}" > localversion.20-pkgname
+  echo '[*] Final scheduler/configuration summary:'
+  grep -E '^(CONFIG_(SCHED_ALT|SCHED_BMQ|SCHED_PDS|SCHED_CLASS_EXT|PREEMPT_LAZY|HZ_1000|NO_HZ_IDLE|NO_HZ_FULL|DEBUG_INFO_BTF|X86_AMD_PSTATE_DEFAULT_MODE)=|# CONFIG_(SCHED_ALT|SCHED_BMQ|SCHED_PDS|SCHED_CLASS_EXT|PREEMPT_LAZY|NO_HZ_IDLE|NO_HZ_FULL) is not set)' .config || true
 
-  echo "[*] Installing base config..."
-  cp "${srcdir}/config.x86_64" .config
-
-  echo "[*] First pass: normalize base config..."
-  yes "" | make olddefconfig
-
-  echo "[*] Applying bitmap-basilisk config policy..."
-  chmod +x "${srcdir}/customize_config.sh"
-  bash "${srcdir}/customize_config.sh"
-
-  echo "[*] Hard-enabling BTF/BPF support (safe best-effort)..."
-  scripts/config -e BPF || true
-  scripts/config -e BPF_SYSCALL || true
-  scripts/config -e BPF_JIT || true
-  scripts/config -e BPF_EVENTS || true
-  scripts/config -e DEBUG_INFO || true
-  scripts/config -e DEBUG_INFO_BTF || true
-  scripts/config -d DEBUG_INFO_BTF_SELFTEST || true
-
-  echo "[*] Second pass: resolve post-policy dependencies..."
-  yes "" | make olddefconfig
-
-  echo "[*] Final kernel release string..."
-  make -s kernelrelease > version
-
-  echo "[*] Final selected config summary:"
-  grep -E '^(CONFIG_(SCHED_ALT|SCHED_BMQ|SCHED_CLASS_EXT|BPF|BPF_SYSCALL|BPF_JIT|BPF_EVENTS|DEBUG_INFO|DEBUG_INFO_BTF|X86_AMD_PSTATE|ACPI_CPPC_LIB|X86_MSR|IKCONFIG|IKCONFIG_PROC|HZ_1000|NO_HZ_FULL|NO_HZ_IDLE)=|# CONFIG_SCHED_PDS is not set)' .config || true
+  make -s kernelrelease > version || return 1
+  cp .config "${startdir}/config.last"
+  echo "[*] Prepared $pkgbase version $(<version)"
 }
 
 build() {
   cd "${srcdir}/${_srcname}"
+  make all || return 1
 
-  echo "[*] Building kernel..."
-  make all
-
-  echo "[*] Generating vmlinux.h for future sched-ext work (non-fatal)..."
-  make -C tools/bpf/bpftool V=1 vmlinux.h || echo "[!] vmlinux.h generation skipped"
+  # Keep BTF header available for scheduler development when supported.
+  if grep -qx 'CONFIG_DEBUG_INFO_BTF=y' .config; then
+    make -C tools/bpf/bpftool vmlinux.h feature-clang-bpf-co-re=1 ||
+      warning 'Optional vmlinux.h generation failed; kernel build is still valid'
+  fi
 }
 
-_package() {
+package_bitmap-basilisk-lqx() {
   pkgdesc="The $pkgdesc kernel and modules"
-  depends=('coreutils' 'kmod')
-  optdepends=('linux-firmware: firmware images needed for some devices')
-  provides=("linux=${pkgver}" "VIRTUALBOX-GUEST-MODULES" "WIREGUARD-MODULE")
-  replaces=('virtualbox-guest-modules-arch' 'wireguard-arch')
+  depends=(coreutils kmod mkinitcpio)
+  optdepends=(
+    'linux-firmware: firmware images needed for some devices'
+    'wireless-regdb: wireless regulatory database'
+    'sof-firmware: Sound Open Firmware support'
+  )
 
   cd "${srcdir}/${_srcname}"
-  local kernver
-  kernver="$(<version)"
-  local modulesdir="$pkgdir/usr/lib/modules/$kernver"
+  local modulesdir="$pkgdir/usr/lib/modules/$(<version)"
 
-  echo "[*] Installing boot image..."
-  install -Dm644 "$(make -s image_name)" "$pkgdir/boot/vmlinuz-$pkgbase"
+  echo '[*] Installing kernel image and package identity...'
+  install -Dm644 "$(make -s image_name)" "$modulesdir/vmlinuz"
+  printf '%s\n' "$pkgbase" | install -Dm644 /dev/stdin "$modulesdir/pkgbase"
 
-  echo "[*] Installing modules..."
-  make INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1 modules_install
-
-  echo "[*] Removing build and source links..."
-  rm -f "$modulesdir"/build
-  rm -f "$modulesdir"/source
+  echo '[*] Installing modules...'
+  make INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1 \
+    DEPMOD=/doesnt/exist modules_install || return 1
+  rm -f "$modulesdir/build" "$modulesdir/source"
 }
 
-_package-headers() {
+package_bitmap-basilisk-lqx-headers() {
   pkgdesc="Headers and scripts for building modules for the $pkgdesc kernel"
-  depends=('pahole')
+  depends=("$pkgbase=$pkgver-$pkgrel" pahole)
+  provides=(LINUX-HEADERS)
 
   cd "${srcdir}/${_srcname}"
   local builddir="$pkgdir/usr/lib/modules/$(<version)/build"
 
-  echo "[*] Installing headers..."
-  install -Dt "$builddir" -m644 .config Makefile Module.symvers System.map vmlinux version localversion*
+  echo '[*] Installing build files...'
+  install -Dt "$builddir" -m644 .config Makefile Module.symvers System.map \
+    localversion.* version vmlinux
+  if [[ -f tools/bpf/bpftool/vmlinux.h ]]; then
+    install -Dt "$builddir" -m644 tools/bpf/bpftool/vmlinux.h
+  fi
   install -Dt "$builddir/kernel" -m644 kernel/Makefile
   install -Dt "$builddir/arch/x86" -m644 arch/x86/Makefile
+  cp -at "$builddir" scripts
+  ln -srt "$builddir" "$builddir/scripts/gdb/vmlinux-gdb.py"
+
+  if [[ -f tools/objtool/objtool ]]; then
+    install -Dt "$builddir/tools/objtool" tools/objtool/objtool
+  fi
+  if [[ -f tools/bpf/resolve_btfids/resolve_btfids ]]; then
+    install -Dt "$builddir/tools/bpf/resolve_btfids" tools/bpf/resolve_btfids/resolve_btfids
+  fi
+
+  echo '[*] Installing headers...'
+  cp -at "$builddir" include
+  cp -at "$builddir/arch/x86" arch/x86/include
   install -Dt "$builddir/arch/x86/kernel" -m644 arch/x86/kernel/asm-offsets.s
 
-  cp -a scripts "$builddir/"
+  # Additional external-module headers retained from upstream packaging.
+  install -Dt "$builddir/drivers/md" -m644 drivers/md/*.h
+  install -Dt "$builddir/net/mac80211" -m644 net/mac80211/*.h
+  install -Dt "$builddir/drivers/media/i2c" -m644 drivers/media/i2c/msp3400-driver.h
+  install -Dt "$builddir/drivers/media/usb/dvb-usb" -m644 drivers/media/usb/dvb-usb/*.h
+  install -Dt "$builddir/drivers/media/dvb-frontends" -m644 drivers/media/dvb-frontends/*.h
+  install -Dt "$builddir/drivers/media/tuners" -m644 drivers/media/tuners/*.h
+  install -Dt "$builddir/drivers/iio/common/hid-sensors" -m644 drivers/iio/common/hid-sensors/*.h
 
-  echo "[*] Installing symlinks..."
+  echo '[*] Installing Kconfig files...'
+  find . -name 'Kconfig*' -exec install -Dm644 {} "$builddir/{}" \;
+
+  echo '[*] Installing Rust build files, if present...'
+  local file
+  for file in rust/*.rmeta rust/*.so; do
+    [[ -f "$file" ]] || continue
+    if [[ "$file" == *.rmeta ]]; then
+      install -Dt "$builddir/rust" -m644 "$file"
+    else
+      install -Dt "$builddir/rust" "$file"
+    fi
+  done
+
+  echo '[*] Installing unstripped VDSO...'
+  make INSTALL_MOD_PATH="$pkgdir/usr" vdso_install link= || return 1
+
+  echo '[*] Removing unneeded architectures and loose build artifacts...'
+  local dir
+  for dir in "$builddir"/arch/*/; do
+    [[ "$dir" = */x86/ ]] && continue
+    rm -r "$dir"
+  done
+  rm -rf "$builddir/Documentation"
+  find -L "$builddir" -type l -delete
+  find "$builddir" -type f -name '*.o' -delete
+
+  echo '[*] Stripping build tools...'
+  while read -rd '' file; do
+    case "$(file -Sib "$file")" in
+      application/x-sharedlib\;*)      strip -v $STRIP_SHARED "$file" ;;
+      application/x-archive\;*)        strip -v $STRIP_STATIC "$file" ;;
+      application/x-executable\;*)     strip -v $STRIP_BINARIES "$file" ;;
+      application/x-pie-executable\;*) strip -v $STRIP_SHARED "$file" ;;
+    esac
+  done < <(find "$builddir" -type f -perm -u+x ! -name vmlinux -print0)
+  strip -v $STRIP_STATIC "$builddir/vmlinux"
+
   mkdir -p "$pkgdir/usr/src"
   ln -sr "$builddir" "$pkgdir/usr/src/$pkgbase"
 }
 
-_package-docs() {
-  pkgdesc="Documentation for the $pkgdesc kernel"
-  cd "${srcdir}/${_srcname}"
-  local builddir="$pkgdir/usr/lib/modules/$(<version)/build"
-
-  echo "[*] Installing documentation..."
-  mkdir -p "$builddir"
-  cp -r Documentation "$builddir/"
-}
-
-package_bitmap-basilisk-lqx() {
-  _package
-}
-
-package_bitmap-basilisk-lqx-headers() {
-  _package-headers
-}
-
 package_bitmap-basilisk-lqx-docs() {
-  _package-docs
+  pkgdesc="Documentation for the $pkgdesc kernel"
+  depends=("$pkgbase=$pkgver-$pkgrel")
+
+  cd "${srcdir}/${_srcname}"
+  local docdir="$pkgdir/usr/lib/modules/$(<version)/build/Documentation"
+  local src dst
+  while read -rd '' src; do
+    dst="${src#Documentation/}"
+    install -Dm644 "$src" "$docdir/${dst#output/}"
+  done < <(find Documentation -name '.*' -prune -o -type f -print0)
+
+  mkdir -p "$pkgdir/usr/share/doc"
+  ln -sr "$docdir" "$pkgdir/usr/share/doc/$pkgbase"
 }
