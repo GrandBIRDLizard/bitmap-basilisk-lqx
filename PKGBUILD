@@ -11,7 +11,7 @@ _lqxpatchver=${_lqxpatchname}-${_major}-${_lqxpatchrel}
 
 pkgbase=bitmap-basilisk-lqx
 pkgver=7.3.7.lqx1
-pkgrel=1
+pkgrel=3
 pkgdesc='Bitmap-Basilisk Liquorix X3D tuned test kernel'
 url='https://github.com/GrandBIRDLizard/bitmap-basilisk-lqx'
 arch=(x86_64)
