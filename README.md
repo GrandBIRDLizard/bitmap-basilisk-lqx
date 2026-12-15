@@ -52,12 +52,12 @@ The goal is:
 The current config policy enables a practical X3D-focused baseline with:
 
 - **Liquorix base patches**
-- **`sched_ext` support when available**
+- **`sched_ext` support where compatible with the selected scheduler (not guaranteed with BMQ)**
 - **BPF / BTF support for future scheduler work**
 - **AMD X3D / AMD P-State / CPPC-related support**
 - **1000 Hz tick + high-resolution timers**
 - **`NO_HZ_IDLE` baseline**
-- **`NO_HZ_FULL` / advanced isolation-capable support where available**
+- **`NO_HZ_FULL` disabled in the current baseline**
 - **BMQ / `SCHED_ALT` as a preferred path when the tree supports it**
 
 This is still an active development target and may change as the project matures.
@@ -119,20 +119,53 @@ That is the whole idea:
 This is not a “kitchen sink” scheduler patch.
 
 ---
-## Build notes
+## Build and install (Arch Linux)
 
-This project currently targets an Arch Linux / makepkg-style workflow.
+This is a source-built test kernel, not an AUR package. You will need the usual Arch build tools (`base-devel`, `git`) and sufficient free disk space for a kernel build. The PKGBUILD installs additional build dependencies with `makepkg -s`.
 
-Typical flow:
+```sh
+git clone https://github.com/GrandBIRDLizard/bitmap-basilisk-lqx.git
+cd bitmap-basilisk-lqx
+MAKEFLAGS="-j$(nproc)" makepkg -Cso
+```
 
-1. fetch kernel + Liquorix sources
-2. apply Liquorix patches
-3. install base config
-4. run customize_config.sh
-5. resolve with olddefconfig
-6. build and package
+Inspect `config.last` before compiling, particularly the resolved scheduler, tick mode and embedded command-line settings:
 
-This repository is currently intended for advanced users testing on their own hardware.
+```sh
+grep -E 'CONFIG_(SCHED_ALT|SCHED_BMQ|HZ_1000|NO_HZ_IDLE|CMDLINE_BOOL|X86_AMD_PSTATE)' config.last
+```
+
+If preparation succeeds and the configuration is what you intended:
+
+```sh
+MAKEFLAGS="-j$(nproc)" makepkg -efsi
+```
+
+`-e` reuses the prepared source tree. On subsequent clean builds, use `MAKEFLAGS="-j$(nproc)" makepkg -Csi` instead. Build as an ordinary user; `makepkg -i` calls pacman for installation.
+
+### UKI / systemd-boot (optional)
+
+If you use `mkinitcpio` with a Unified Kernel Image, create `/etc/mkinitcpio.d/bitmap-basilisk-lqx.preset` **before installing**:
+
+```sh
+ALL_kver="/boot/vmlinuz-bitmap-basilisk-lqx"
+PRESETS=('default')
+default_uki="/boot/EFI/Linux/bitmap-basilisk-lqx.efi"
+```
+
+These paths assume your EFI System Partition is mounted at `/boot`. Confirm that your installed kernel package and mkinitcpio hooks place the kernel at the matching path. Generate or regenerate the image as needed:
+
+```sh
+sudo mkinitcpio -p bitmap-basilisk-lqx
+sudo bootctl list
+sudo bootctl set-oneshot bitmap-basilisk-lqx.efi
+```
+
+Reboot and confirm the running kernel with `uname -r`. Keep a known-working kernel installed and selectable as a fallback. **Review kernel boot arguments**, especially any inherited `amd_pstate=disable`; the current policy targets AMD P-State active/EPP mode.
+
+### Field notes
+
+On a Ryzen 9 9900X3D and Radeon RX 9070 XT, my desktop and gaming experience has been notably responsive, at native 1440p with FSR upscaling, VRR at 120 Hz and an external 117 FPS cap, I observed approximately 115–117 FPS averages across most games I play From MH Wilds, to Cyberpunk 2077, usual 1% lows within a delta of 10fps, with a much lower than stock CPU package power, while also running an Electron app. These are informal observations from one setup, **not controlled benchmarks or guaranteed results**. I was also using my tool X3Dctl(the driving force behind this optimized kernel). I Will have a collection of controlled benchmark results after I've, used it a while my self, and have tested for edge cases with different workloads. They will pe posted in X3Dctl's repo/discussions.  
 
 ---
 
