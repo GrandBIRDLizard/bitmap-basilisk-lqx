@@ -49,18 +49,56 @@ The goal is:
 
 ## Current configuration direction
 
-The current config policy enables a practical X3D-focused baseline with:
+- **Liquorix base**
 
-- **Liquorix base patches**
+```
+--- Block Layer ----------------------------------------
+
+Default scheduler..............: mq-deadline -> kyber (mq) / bfq (sq)
+
+--- Virtual Memory Subsystem ---------------------------
+
+Background-reclaim hugepages...:   no   ->   yes
+Compact Unevictable............:   yes  ->   no
+Watermark boost factor.........:   1.5  ->   0
+
+--- PDS/BMQ CPU Scheduler ------------------------------
+
+Scheduling timeslice...........:   4    ->   2    ms
+
+--- CPUFreq Settings -----------------------------------
+
+Ondemand sampling down factor..:   1    ->   5
+Ondemand default up threshold..:  80    ->  55
+Ondemand micro up threshold....:  95    ->  60
+
+--- Split/Bus lock detection ---------------------------
+
+Split Lock Detection...........:   on   ->   off
+Split Lock Mitigate............:   1    ->   0
+```
+
+- BMQ Process Scheduler: Favors predictable behavior over complex heuristics *Default:* Though, you may use whichever you like, until I'm distributing here, and on the AUR *You will need to compile yourself pre-release.*.
+- PDS Process Scheduler: Fair process scheduler for gaming, multimedia, and real-time loads.
+- High Resolution Scheduling: 1000hz tick rate for precise low jitter task scheduling.
+- Preemptible tree-based hierarchical RCU: RCU implementation for real-time systems.
+- Hard Kernel Preemption: Most aggressive kernel preemption before requiring real-time patches. Guarantees responsive system under high intensity mixed workload scenarios.
+- Optimized Disk I/O: Uses Kyber for multiqueue devices and BFQ for single queue devices, providing best responsiveness under high IO.
+- TCP BBR3 Congestion Control: Fast congestion control, maximizes throughput, guaranteeing higher speeds than Cubic.
+
+---
+
+### The Basilisk's grip on the system lies around these features and enables a practical X3D-focused baseline for **all** Multi-CCD Ryzen chips:
+
 - **`sched_ext` support where compatible with the selected scheduler (not guaranteed with BMQ)**
-- **BPF / BTF support for future scheduler work**
+- **BPF / BTF support for varied scheduler work**
 - **AMD X3D / AMD P-State / CPPC-related support**
 - **1000 Hz tick + high-resolution timers**
 - **`NO_HZ_IDLE` baseline**
 - **`NO_HZ_FULL` disabled in the current baseline**
 - **BMQ / `SCHED_ALT` as a preferred path when the tree supports it**
 
-This is still an active development target and may change as the project matures.
+Project is in active development and may change as it matures.
 
 ---
 
