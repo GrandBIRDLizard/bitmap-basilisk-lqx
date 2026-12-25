@@ -1,6 +1,7 @@
 # Source and package staging
 /src/
 /pkg/
+/.update-stage.*/
 
 # Source archives and signatures
 /*.tar
